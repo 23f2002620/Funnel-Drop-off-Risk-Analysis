@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Funnel Drop-off Risk Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<style>
+/* ── Design tokens ──────────────────────────────────────────── */
+:root {
+  --bg:       #07080a;
+  --surface:  #0d0f14;
+  --card:     #111520;
+  --border:   #1c2233;
+  --border2:  #252d42;
+  --accent:   #c8ff57;
+  --red:      #ff4060;
+  --orange:   #ff8340;
+  --yellow:   #f5c518;
+  --cyan:     #38e8c8;
+  --muted:    #3a4258;
+  --text:     #dde3f0;
+  --sub:      #5a6478;
+  --sub2:     #8a94a8;
+  --ui:       'Syne', sans-serif;
+  --mono:     'JetBrains Mono', monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ui);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track  { background: var(--bg); }
+::-webkit-scrollbar-thumb  { background: var(--border2); border-radius: 3px; }
+
+/* ── Animations ─────────────────────────────────────────────── */
+@keyframes fadeUp  { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:translateY(0); } }
+@keyframes shimmer { 0%,100%{opacity:.4} 50%{opacity:1} }
+@keyframes pulse   { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.2);opacity:.6} }
+@keyframes glow    { 0%,100%{box-shadow:0 0 8px #ff406030} 50%{box-shadow:0 0 26px #ff406070} }
+@keyframes spin    { to { transform: rotate(360deg); } }
+
+/* ── Loading screen ─────────────────────────────────────────── */
+#loading {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 20px; z-index: 999;
+  transition: opacity .5s;
+}
+.loader-bars { display: flex; gap: 5px; align-items: flex-end; }
+.loader-bar  {
+  width: 4px; background: var(--accent); border-radius: 2px;
+  animation: shimmer 1s infinite;
+}
+.loader-bar:nth-child(1){ height:28px; animation-delay:.0s; }
+.loader-bar:nth-child(2){ height:18px; animation-delay:.1s; }
+.loader-bar:nth-child(3){ height:36px; animation-delay:.2s; }
+.loader-bar:nth-child(4){ height:22px; animation-delay:.3s; }
+.loader-bar:nth-child(5){ height:14px; animation-delay:.4s; }
+.loader-txt { font-family: var(--mono); font-size: 11px; color: var(--sub); letter-spacing: 2px; }
+
+/* ── Error banner ───────────────────────────────────────────── */
+#error-banner {
+  display: none;
+  background: #ff406015; border: 1px solid #ff406044;
+  border-radius: 10px; padding: 20px 24px;
+  color: var(--red); font-size: 13px; line-height: 1.7;
+  margin: 24px 32px;
+}
+#error-banner code {
+  font-family: var(--mono); font-size: 11px;
+  background: #ff406020; padding: 2px 7px; border-radius: 4px;
+}
+
+/* ── Header ─────────────────────────────────────────────────── */
+header {
+  position: sticky; top: 0; z-index: 200;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+  padding: 0 32px; height: 60px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo { display: flex; align-items: center; gap: 12px; }
+.logo-icon {
+  width: 34px; height: 34px; background: var(--accent);
+  border-radius: 7px; display: grid; place-items: center;
+  font-family: var(--mono); font-weight: 700; font-size: 13px; color: var(--bg);
+}
+.logo-text h1 { font-size: 15px; font-weight: 700; letter-spacing: .3px; }
+.logo-text p  { font-size: 9px; color: var(--sub); letter-spacing: 2px; text-transform: uppercase; margin-top: 1px; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--sub2); font-family: var(--mono); }
+.dot    { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); animation: pulse 2.2s infinite; }
+
+/* ── Tabs ───────────────────────────────────────────────────── */
+.tabs {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 0 32px; display: flex;
+}
+.tab {
+  padding: 14px 22px; font-family: var(--ui);
+  font-size: 11px; font-weight: 600; letter-spacing: 1.5px;
+  text-transform: uppercase; color: var(--sub);
+  border: none; border-bottom: 2px solid transparent;
+  background: none; cursor: pointer;
+  transition: color .2s, border-color .2s;
+}
+.tab:hover  { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── Main layout ────────────────────────────────────────────── */
+main { padding: 28px 32px; max-width: 1340px; margin: 0 auto; }
+.panel { display: none; }
+.panel.active { display: block; }
+.two-col { display: grid; grid-template-columns: 1fr 2fr; gap: 16px; margin-bottom: 24px; }
+@media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
+
+/* ── Shared card ────────────────────────────────────────────── */
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 22px;
+  animation: fadeUp .5s both;
+}
+
+/* ── Section header ─────────────────────────────────────────── */
+.sh { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.sh-title {
+  font-size: 10px; font-weight: 700; letter-spacing: 3px;
+  text-transform: uppercase; color: var(--accent); font-family: var(--mono);
+}
+.sh-badge {
+  font-size: 9px; padding: 2px 10px; border-radius: 20px;
+  background: #c8ff5715; color: var(--accent);
+  border: 1px solid #c8ff5733; font-family: var(--mono);
+}
+.sh-line { flex: 1; height: 1px; background: var(--border); }
+
+/* ── KPI grid ───────────────────────────────────────────────── */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px; margin-bottom: 24px;
+}
+.kpi-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px 22px;
+  border-top: 3px solid var(--accent);
+  animation: fadeUp .5s both;
+}
+.kpi-label { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--sub); margin-bottom: 8px; }
+.kpi-value { font-family: var(--mono); font-size: 26px; font-weight: 700; color: var(--text); line-height: 1; }
+.kpi-sub   { font-size: 11px; color: var(--sub); margin-top: 6px; }
+
+/* ── Funnel waterfall ───────────────────────────────────────── */
+.funnel-wrap { display: flex; gap: 6px; align-items: flex-end; height: 170px; margin-top: 8px; }
+.funnel-col  { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.funnel-count{ font-size: 9px; color: var(--sub); font-family: var(--mono); }
+.funnel-bar  { width: 100%; border-radius: 4px 4px 0 0; min-height: 6px; transition: height .9s cubic-bezier(.22,.68,0,1.2); }
+.funnel-label{ font-size: 8px; color: var(--sub); text-align: center; line-height: 1.3; max-width: 62px; }
+.funnel-pct  { font-size: 10px; font-family: var(--mono); font-weight: 700; }
+
+/* ── Highest-risk callout ───────────────────────────────────── */
+.risk-callout {
+  background: #ff406010; border: 1px solid #ff406044;
+  border-radius: 12px; padding: 20px 24px;
+  display: flex; gap: 18px; align-items: flex-start;
+  flex-wrap: wrap; margin-bottom: 24px;
+  animation: fadeUp .5s .3s both;
+}
+.risk-icon       { font-size: 30px; flex-shrink: 0; }
+.risk-body       { flex: 1; min-width: 200px; }
+.risk-tag        { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--red); font-family: var(--mono); margin-bottom: 6px; }
+.risk-transition { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+.risk-desc       { font-size: 12px; color: var(--sub2); line-height: 1.6; }
+.risk-score-box  { text-align: center; flex-shrink: 0; }
+.risk-score-num  { font-family: var(--mono); font-size: 40px; font-weight: 700; color: var(--red); line-height: 1; }
+.risk-score-lbl  { font-size: 9px; color: var(--sub); letter-spacing: 1px; }
+
+/* ── Legend ─────────────────────────────────────────────────── */
+.legend       { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.legend-item  { display: flex; align-items: center; gap: 6px; }
+.legend-dot   { width: 10px; height: 3px; border-radius: 2px; }
+.legend-label { font-size: 10px; color: var(--sub); }
+
+/* ── Probability cards ──────────────────────────────────────── */
+.prob-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 14px; margin-bottom: 24px;
+}
+.prob-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px;
+  position: relative; overflow: hidden;
+  animation: fadeUp .5s both;
+}
+.prob-card.highest { border-color: var(--red); animation: glow 3s infinite; }
+.prob-badge {
+  position: absolute; top: 10px; right: 12px;
+  font-size: 8px; letter-spacing: 2px; padding: 2px 8px;
+  border-radius: 20px; background: #ff406020;
+  color: var(--red); border: 1px solid #ff406055; font-family: var(--mono);
+}
+.prob-transition { font-size: 11px; color: var(--sub2); margin-bottom: 14px; }
+
+/* ── SVG gauge ──────────────────────────────────────────────── */
+.gauge-wrap { position: relative; width: 110px; height: 60px; margin: 0 auto 14px; }
+.gauge-svg  { width: 110px; height: 60px; overflow: visible; }
+.gauge-track{ fill: none; stroke: var(--border2); stroke-width: 8; stroke-linecap: round; }
+.gauge-fill { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset .9s cubic-bezier(.22,.68,0,1.2); }
+.gauge-text { position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); text-align: center; }
+.gauge-num  { font-family: var(--mono); font-size: 20px; font-weight: 700; line-height: 1; }
+.gauge-lbl  { font-size: 8px; color: var(--sub); letter-spacing: 1px; }
+
+/* ── Stat grid inside prob card ─────────────────────────────── */
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
+.stat-cell { background: var(--surface); border-radius: 6px; padding: 8px 10px; }
+.stat-lbl  { font-size: 8px; letter-spacing: 1px; color: var(--sub); text-transform: uppercase; }
+.stat-val  { font-family: var(--mono); font-size: 14px; font-weight: 600; margin-top: 2px; }
+.ci-row    { display: flex; align-items: center; gap: 8px; }
+.ci-track  { flex: 1; height: 4px; background: var(--border2); border-radius: 2px; overflow: hidden; }
+.ci-fill   { height: 100%; border-radius: 2px; transition: width .8s; }
+.ci-label  { font-size: 8px; color: var(--sub); font-family: var(--mono); white-space: nowrap; }
+
+/* ── Simulation ─────────────────────────────────────────────── */
+.sim-summary {
+  background: #c8ff5710; border: 1px solid #c8ff5730;
+  border-radius: 10px; padding: 16px 20px;
+  display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 20px;
+}
+.sim-kpi-lbl { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--sub); margin-bottom: 4px; }
+.sim-kpi-val { font-family: var(--mono); font-size: 22px; font-weight: 700; }
+.sim-kpi-sub { font-size: 11px; color: var(--cyan); margin-top: 2px; }
+.sim-cards   { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
+.sim-card    { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; animation: fadeUp .4s both; }
+.sim-stage   { font-size: 10px; font-weight: 600; margin-bottom: 10px; }
+.sim-row     { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.sim-row-lbl { font-size: 9px; color: var(--sub); }
+.sim-row-val { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+.sim-lift    { font-size: 11px; font-family: var(--mono); color: var(--accent); margin-top: 8px; }
+
+/* ── Insights accordion ─────────────────────────────────────── */
+.insight-list { display: flex; flex-direction: column; gap: 10px; }
+.insight-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden;
+  border-left: 3px solid var(--red);
+  animation: fadeUp .4s both;
+}
+.insight-card.high   { border-left-color: var(--orange); }
+.insight-card.medium { border-left-color: var(--yellow); }
+.insight-head {
+  padding: 14px 18px; display: flex;
+  justify-content: space-between; align-items: center;
+  cursor: pointer; transition: background .2s; user-select: none;
+}
+.insight-head:hover  { background: var(--surface); }
+.insight-left  { display: flex; gap: 12px; align-items: center; }
+.priority-pill {
+  font-size: 8px; letter-spacing: 2px; text-transform: uppercase;
+  padding: 2px 9px; border-radius: 20px; font-family: var(--mono); white-space: nowrap;
+}
+.pill-critical { background:#ff406022; color:var(--red);    border:1px solid #ff406055; }
+.pill-high     { background:#ff834022; color:var(--orange); border:1px solid #ff834055; }
+.pill-medium   { background:#f5c51822; color:var(--yellow); border:1px solid #f5c51855; }
+.insight-name  { font-size: 13px; font-weight: 600; }
+.insight-right { display: flex; gap: 18px; align-items: center; }
+.insight-risk  { font-family: var(--mono); font-size: 12px; color: var(--sub2); }
+.chevron       { color: var(--sub); transition: transform .3s; font-size: 12px; }
+.chevron.open  { transform: rotate(180deg); }
+.insight-body  {
+  max-height: 0; overflow: hidden;
+  transition: max-height .4s cubic-bezier(.4,0,.2,1);
+  padding: 0 18px;
+}
+.insight-body.open { max-height: 500px; padding: 0 18px 16px; }
+.tip       { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; }
+.tip-arrow { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+.tip-text  { font-size: 12px; color: var(--sub2); line-height: 1.65; }
+</style>
+</head>
+<body>
+
+<!-- ── Loading screen ─────────────────────────────────────── -->
+<div id="loading">
+  <div class="loader-bars">
+    <div class="loader-bar"></div>
+    <div class="loader-bar"></div>
+    <div class="loader-bar"></div>
+    <div class="loader-bar"></div>
+    <div class="loader-bar"></div>
+  </div>
+  <div class="loader-txt">FETCHING FROM API…</div>
+</div>
+
+<!-- ── Error banner ───────────────────────────────────────── -->
+<div id="error-banner"></div>
+
+<!-- ── Header ─────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">FA</div>
+    <div class="logo-text">
+      <h1>Funnel Drop-off Risk Analyzer</h1>
+      <p>Probabilistic Conversion Intelligence</p>
+    </div>
+  </div>
+  <div class="status">
+    <div class="dot"></div>
+    <span id="status-label">Connecting…</span>
+  </div>
+</header>
+
+<!-- ── Tabs ───────────────────────────────────────────────── -->
+<nav class="tabs">
+  <button class="tab active" onclick="switchTab('overview',   this)">Overview</button>
+  <button class="tab"        onclick="switchTab('risk',       this)">Risk Analysis</button>
+  <button class="tab"        onclick="switchTab('simulation', this)">Simulation</button>
+  <button class="tab"        onclick="switchTab('insights',   this)">Insights</button>
+</nav>
+
+<main>
+  <!-- ── Overview ─────────────────────────────────────────── -->
+  <section id="panel-overview" class="panel active">
+    <div class="kpi-grid"   id="kpi-grid"></div>
+    <div class="two-col">
+      <div class="card" id="funnel-card">
+        <div class="sh">
+          <span class="sh-title">Funnel Shape</span>
+          <span class="sh-badge">Avg Daily</span>
+          <div class="sh-line"></div>
+        </div>
+        <div class="funnel-wrap" id="funnel-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="sh">
+          <span class="sh-title">30-Day Stage Trends</span>
+          <div class="sh-line"></div>
+        </div>
+        <canvas id="trend-chart" height="90"></canvas>
+        <div class="legend" id="trend-legend"></div>
+      </div>
+    </div>
+    <div id="risk-callout"></div>
+  </section>
+
+  <!-- ── Risk Analysis ──────────────────────────────────────── -->
+  <section id="panel-risk" class="panel">
+    <div class="sh">
+      <span class="sh-title">Drop-off Probability Model</span>
+      <span class="sh-badge">Beta Distribution · 95% CI</span>
+      <div class="sh-line"></div>
+    </div>
+    <div class="prob-grid" id="prob-grid"></div>
+    <div class="card">
+      <div class="sh">
+        <span class="sh-title">Risk Score Ranking</span>
+        <div class="sh-line"></div>
+      </div>
+      <canvas id="risk-rank-chart" height="60"></canvas>
+    </div>
+  </section>
+
+  <!-- ── Simulation ─────────────────────────────────────────── -->
+  <section id="panel-simulation" class="panel">
+    <div class="sh">
+      <span class="sh-title">10% Improvement Simulation</span>
+      <span class="sh-badge">Per-Stage Impact</span>
+      <div class="sh-line"></div>
+    </div>
+    <div class="sim-summary" id="sim-summary"></div>
+    <div class="card">
+      <canvas id="sim-chart" height="70"></canvas>
+    </div>
+    <div class="sim-cards" id="sim-cards"></div>
+  </section>
+
+  <!-- ── Insights ───────────────────────────────────────────── -->
+  <section id="panel-insights" class="panel">
+    <div class="sh">
+      <span class="sh-title">Optimization Insights</span>
+      <div class="sh-line" id="insights-line"></div>
+    </div>
+    <div class="insight-list" id="insight-list"></div>
+  </section>
+</main>
+
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════════════════
+const API_BASE     = "http://localhost:5000";
+const STAGE_COLORS = ["#c8ff57", "#38e8c8", "#4a9eff", "#ff8340", "#ff4060"];
+const STAGES       = ["Landing Page","Services Page","Case Studies","Contact Form","Call Booking"];
+
+// ═══════════════════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════════════════
+const pct = v  => `${(v * 100).toFixed(1)}%`;
+const num = v  => Number(Math.round(v)).toLocaleString();
+const riskColor = s =>
+  s >= 70 ? "#ff4060" : s >= 50 ? "#ff8340" : s >= 30 ? "#f5c518" : "#38e8c8";
+
+function showError(msg) {
+  const el = document.getElementById("error-banner");
+  el.style.display = "block";
+  el.innerHTML = `
+    <strong>⚠ Could not connect to the Flask backend.</strong><br><br>
+    ${msg}<br><br>
+    Make sure the backend is running:<br>
+    <code>cd backend &amp;&amp; python app.py</code><br>
+    Then refresh this page. The API should be reachable at
+    <code>${API_BASE}/api/funnel/all</code>
+  `;
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("status-label").textContent = "Offline";
+}
+
+function hideLoader() {
+  const el = document.getElementById("loading");
+  el.style.opacity = "0";
+  setTimeout(() => el.style.display = "none", 500);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDERERS
+// ═══════════════════════════════════════════════════════════════
+
+/* ── KPIs ─────────────────────────────────────────────────── */
+function renderKPIs(summary) {
+  const items = [
+    { label: "Overall Conversion",  value: pct(summary.overall_conversion_rate), sub: "Landing → Booking", color: "var(--accent)"  },
+    { label: "Avg Daily Visitors",  value: num(summary.avg_daily_landing),        sub: "Landing page",     color: "var(--cyan)"    },
+    { label: "Avg Daily Bookings",  value: summary.avg_daily_bookings.toFixed(1), sub: "Call booked",      color: "var(--red)"     },
+    { label: "Days Analyzed",       value: summary.total_days_analyzed,           sub: "Historical data",  color: "var(--muted)"   },
+  ];
+  document.getElementById("kpi-grid").innerHTML = items.map((it, i) => `
+    <div class="kpi-card" style="border-top-color:${it.color};animation-delay:${i * 0.07}s">
+      <div class="kpi-label">${it.label}</div>
+      <div class="kpi-value">${it.value}</div>
+      <div class="kpi-sub">${it.sub}</div>
+    </div>
+  `).join("");
+}
+
+/* ── Funnel waterfall ─────────────────────────────────────── */
+function renderFunnel(stageAvg) {
+  const max  = stageAvg[STAGES[0]];
+  const html = STAGES.map((s, i) => {
+    const v = stageAvg[s];
+    const h = Math.max(6, Math.round((v / max) * 145));
+    const p = ((v / max) * 100).toFixed(1);
+    return `
+      <div class="funnel-col">
+        <span class="funnel-count">${num(v)}</span>
+        <div class="funnel-bar" style="height:${h}px;background:${STAGE_COLORS[i]}"></div>
+        <span class="funnel-label">${s.split(" ").join("<br>")}</span>
+        <span class="funnel-pct" style="color:${STAGE_COLORS[i]}">${p}%</span>
+      </div>`;
+  }).join("");
+  document.getElementById("funnel-wrap").innerHTML = html;
+}
+
+/* ── 30-day trend chart ───────────────────────────────────── */
+let trendChart = null;
+function renderTrend(trends) {
+  const labels   = trends.map(r => { const d = new Date(r.date); return `${d.getMonth()+1}/${d.getDate()}`; });
+  const datasets = STAGES.map((s, i) => ({
+    label: s, data: trends.map(r => r[s] || 0),
+    borderColor: STAGE_COLORS[i], backgroundColor: STAGE_COLORS[i] + "18",
+    borderWidth: 1.5, fill: true, tension: .35, pointRadius: 0,
+  }));
+  if (trendChart) trendChart.destroy();
+  trendChart = new Chart(document.getElementById("trend-chart").getContext("2d"), {
+    type: "line", data: { labels, datasets },
+    options: {
+      responsive: true, interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor:"#111520", borderColor:"#1c2233", borderWidth:1,
+          titleColor:"#dde3f0", bodyColor:"#8a94a8", titleFont:{size:11}, bodyFont:{size:11} },
+      },
+      scales: {
+        x: { ticks:{color:"#5a6478",font:{size:9}}, grid:{color:"#1c2233"} },
+        y: { ticks:{color:"#5a6478",font:{size:9}}, grid:{color:"#1c2233"} },
+      },
+    },
+  });
+  document.getElementById("trend-legend").innerHTML = STAGES.map((s, i) => `
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${STAGE_COLORS[i]}"></div>
+      <span class="legend-label">${s}</span>
+    </div>`).join("");
+}
+
+/* ── Highest-risk callout ─────────────────────────────────── */
+function renderCallout(hr) {
+  document.getElementById("risk-callout").innerHTML = `
+    <div class="risk-callout">
+      <div class="risk-icon">⚠️</div>
+      <div class="risk-body">
+        <div class="risk-tag">Highest Risk Transition</div>
+        <div class="risk-transition">${hr.transition}</div>
+        <div class="risk-desc">${hr.reason}</div>
+      </div>
+      <div class="risk-score-box">
+        <div class="risk-score-num">${hr.risk_score.toFixed(0)}</div>
+        <div class="risk-score-lbl">/ 100 RISK</div>
+      </div>
+    </div>`;
+}
+
+/* ── Probability cards with SVG gauge ────────────────────── */
+function gaugeHTML(score, color) {
+  const circ   = 125.66;
+  const filled = (score / 100) * circ;
+  const path   = "M 15 48 A 40 40 0 0 1 95 48";
+  return `
+    <div class="gauge-wrap">
+      <svg class="gauge-svg" viewBox="0 0 110 56">
+        <path class="gauge-track" d="${path}" stroke-dasharray="${circ}" stroke-dashoffset="0"/>
+        <path class="gauge-fill"  d="${path}"
+          stroke="${color}"
+          stroke-dasharray="${circ}"
+          stroke-dashoffset="${(circ - filled).toFixed(2)}"/>
+      </svg>
+      <div class="gauge-text">
+        <div class="gauge-num" style="color:${color}">${score.toFixed(0)}</div>
+        <div class="gauge-lbl">RISK</div>
+      </div>
+    </div>`;
+}
+
+function renderProbCards(probs, highest) {
+  document.getElementById("prob-grid").innerHTML = probs.map((p, i) => {
+    const isH     = p.transition === highest.transition;
+    const rc      = riskColor(p.risk_score);
+    const trendC  = p.trend_label === "Worsening" ? "var(--red)" : p.trend_label === "Improving" ? "var(--cyan)" : "var(--yellow)";
+    return `
+      <div class="prob-card${isH ? " highest" : ""}" style="animation-delay:${i * 0.08}s">
+        ${isH ? '<div class="prob-badge">⚠ HIGHEST RISK</div>' : ""}
+        <div class="prob-transition">${p.transition}</div>
+        ${gaugeHTML(p.risk_score, rc)}
+        <div class="stat-grid">
+          <div class="stat-cell"><div class="stat-lbl">Drop-off</div><div class="stat-val" style="color:var(--red)">${pct(p.mean_drop_off)}</div></div>
+          <div class="stat-cell"><div class="stat-lbl">Conversion</div><div class="stat-val" style="color:var(--cyan)">${pct(p.mean_conversion)}</div></div>
+          <div class="stat-cell"><div class="stat-lbl">Std Dev</div><div class="stat-val" style="color:var(--sub2)">${pct(p.std_dev)}</div></div>
+          <div class="stat-cell"><div class="stat-lbl">Trend</div><div class="stat-val" style="color:${trendC}">${p.trend_label}</div></div>
+        </div>
+        <div class="ci-row">
+          <div class="ci-track"><div class="ci-fill" style="width:${pct(p.mean_drop_off)};background:${rc}"></div></div>
+          <span class="ci-label">CI [${pct(p.ci_low)}–${pct(p.ci_high)}]</span>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+/* ── Risk rank bar chart ──────────────────────────────────── */
+let rankChart = null;
+function renderRiskRank(probs) {
+  const sorted = [...probs].sort((a, b) => b.risk_score - a.risk_score);
+  if (rankChart) rankChart.destroy();
+  rankChart = new Chart(document.getElementById("risk-rank-chart").getContext("2d"), {
+    type: "bar",
+    data: {
+      labels:   sorted.map(p => p.from_stage),
+      datasets: [{
+        data:            sorted.map(p => p.risk_score),
+        backgroundColor: sorted.map(p => riskColor(p.risk_score)),
+        borderRadius: 6, borderSkipped: false,
+      }],
+    },
+    options: {
+      indexAxis: "y", responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor:"#111520", borderColor:"#1c2233", borderWidth:1,
+          titleColor:"#dde3f0", bodyColor:"#8a94a8",
+          callbacks: { label: c => ` Risk Score: ${c.raw.toFixed(1)} / 100` } },
+      },
+      scales: {
+        x: { min:0, max:100, ticks:{color:"#5a6478",font:{size:9}}, grid:{color:"#1c2233"} },
+        y: { ticks:{color:"#8a94a8",font:{size:10}}, grid:{display:false} },
+      },
+    },
+  });
+}
+
+/* ── Simulation ───────────────────────────────────────────── */
+let simChart = null;
+function renderSimulation(sim) {
+  const best = sim.simulations.reduce((a, b) => b.lift_pct > a.lift_pct ? b : a);
+  document.getElementById("sim-summary").innerHTML = `
+    <div>
+      <div class="sim-kpi-lbl">Baseline Daily Bookings</div>
+      <div class="sim-kpi-val">${sim.baseline_daily_bookings}</div>
+    </div>
+    <div>
+      <div class="sim-kpi-lbl">Best Lever</div>
+      <div class="sim-kpi-val" style="font-size:15px;color:var(--accent)">${best.from_stage}</div>
+      <div class="sim-kpi-sub">+${best.lift_pct}% bookings (+${best.additional_bookings}/day)</div>
+    </div>`;
+
+  if (simChart) simChart.destroy();
+  simChart = new Chart(document.getElementById("sim-chart").getContext("2d"), {
+    type: "bar",
+    data: {
+      labels:   sim.simulations.map(s => s.from_stage),
+      datasets: [{
+        label: "Extra Bookings / day",
+        data:  sim.simulations.map(s => s.additional_bookings),
+        backgroundColor: STAGE_COLORS, borderRadius: 6, borderSkipped: false,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor:"#111520", borderColor:"#1c2233", borderWidth:1,
+          titleColor:"#dde3f0", bodyColor:"#8a94a8",
+          callbacks: { label: c => ` +${c.raw} bookings/day` } },
+      },
+      scales: {
+        x: { ticks:{color:"#8a94a8",font:{size:10}}, grid:{color:"#1c2233"} },
+        y: { ticks:{color:"#5a6478",font:{size:9}},  grid:{color:"#1c2233"} },
+      },
+    },
+  });
+
+  document.getElementById("sim-cards").innerHTML = sim.simulations.map((s, i) => `
+    <div class="sim-card" style="border-top:2px solid ${STAGE_COLORS[i]};animation-delay:${i * 0.07}s">
+      <div class="sim-stage" style="color:${STAGE_COLORS[i]}">${s.from_stage}</div>
+      <div class="sim-row"><span class="sim-row-lbl">Before</span><span class="sim-row-val" style="color:var(--sub2)">${pct(s.baseline_conversion)}</span></div>
+      <div class="sim-row"><span class="sim-row-lbl">After +10%</span><span class="sim-row-val" style="color:var(--cyan)">${pct(s.improved_conversion)}</span></div>
+      <div class="sim-row"><span class="sim-row-lbl">Extra bookings</span><span class="sim-row-val" style="color:var(--accent)">+${s.additional_bookings}/day</span></div>
+      <div class="sim-lift">+${s.lift_pct}% end lift</div>
+    </div>`).join("");
+}
+
+/* ── Insights accordion ───────────────────────────────────── */
+function renderInsights(insights) {
+  document.getElementById("insights-line").insertAdjacentHTML(
+    "beforebegin",
+    `<span class="sh-badge">${insights.length} opportunities</span>`
+  );
+  document.getElementById("insight-list").innerHTML = insights.map((it, i) => {
+    const rc      = riskColor(it.risk_score);
+    const cardCls = it.priority === "High" ? "high" : it.priority === "Medium" ? "medium" : "";
+    const pilCls  = it.priority === "Critical" ? "pill-critical" : it.priority === "High" ? "pill-high" : "pill-medium";
+    return `
+      <div class="insight-card ${cardCls}" style="animation-delay:${i * 0.07}s">
+        <div class="insight-head" onclick="toggleInsight(this)">
+          <div class="insight-left">
+            <span class="priority-pill ${pilCls}">${it.priority}</span>
+            <span class="insight-name">${it.transition}</span>
+          </div>
+          <div class="insight-right">
+            <span class="insight-risk">Risk: <span style="color:${rc}">${it.risk_score.toFixed(0)}</span></span>
+            <span class="chevron">▼</span>
+          </div>
+        </div>
+        <div class="insight-body">
+          ${it.tips.map(t => `
+            <div class="tip">
+              <span class="tip-arrow" style="color:${rc}">›</span>
+              <span class="tip-text">${t}</span>
+            </div>`).join("")}
+        </div>
+      </div>`;
+  }).join("");
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UI INTERACTIONS
+// ═══════════════════════════════════════════════════════════════
+
+function switchTab(name, btn) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("panel-" + name).classList.add("active");
+}
+
+function toggleInsight(head) {
+  const body = head.nextElementSibling;
+  const chev = head.querySelector(".chevron");
+  const open = body.classList.contains("open");
+  body.classList.toggle("open", !open);
+  chev.classList.toggle("open", !open);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  BOOT — fetch /api/funnel/all from Flask, render everything
+// ═══════════════════════════════════════════════════════════════
+
+async function boot() {
+  try {
+    const res = await fetch(`${API_BASE}/api/funnel/all`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const data = await res.json();
+
+    // Render all sections from API data
+    renderKPIs(data.summary);
+    renderFunnel(data.summary.stage_averages);
+    renderTrend(data.summary.daily_trends_last_30);
+    renderCallout(data.highest_risk);
+    renderProbCards(data.dropoff_probabilities, data.highest_risk);
+    renderRiskRank(data.dropoff_probabilities);
+    renderSimulation(data.simulation);
+    renderInsights(data.insights);
+
+    document.getElementById("status-label").textContent =
+      `${data.summary.total_days_analyzed}-day dataset`;
+
+    hideLoader();
+
+  } catch (err) {
+    showError(`<code>${err.message}</code>`);
+  }
+}
+
+boot();
+</script>
+</body>
+</html>
